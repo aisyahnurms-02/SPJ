@@ -459,7 +459,7 @@
               <i data-lucide="server" class="w-5 h-5"></i>
             </div>
             <h3 class="text-base font-bold text-white">1. Synthetic Demo Traffic (not real data)</h3>
-            <p class="text-xs text-slate-400 mt-1">Replays structured NetFlow &amp; CIC-IDS2017 / UNSW-NB15 real enterprise traffic profiles (HTTP/2, TLS, DNS, SYN Flood, SQLi, C2 Beacons) through the 1M Agent Swarm.</p>
+            <p class="text-xs text-slate-400 mt-1">Generates SYNTHETIC traffic from fixed templates (HTTP/2, TLS, DNS, SYN Flood, SQLi, C2 Beacons) styled after CIC-IDS2017 / UNSW-NB15, for demo only. For real data, upload a dataset CSV below.</p>
           </div>
           <div class="bg-slate-950/70 border border-slate-800 rounded-xl p-3 text-xs font-mono space-y-1 text-slate-300">
             <div>Dataset: <span class="text-cyan-400">Synthetic-Templates (demo, NOT real)</span></div>
@@ -521,7 +521,7 @@
           Real Data Ingestion Audit Log
         </h3>
         <div id="ingestion-log" class="bg-slate-950 border border-slate-800 rounded-xl p-4 font-mono text-xs text-slate-300 space-y-1.5 max-h-56 overflow-y-auto">
-          <div class="text-slate-500">[SYSTEM] Ready to ingest real network telemetry via CIC-IDS2017 Stream, CSV/JSON Upload, or Live Browser Probe.</div>
+          <div class="text-slate-500">[SYSTEM] Ready: Synthetic Demo Stream, real dataset CSV/JSON Upload (replay), or Live Browser Probe.</div>
         </div>
       </div>
     </div>
@@ -1003,7 +1003,8 @@
         'Port Scan': 0,
         'Brute Force': 0,
         'Malware C2': 0,
-        'XSS / Payload': 0
+        'XSS / Payload': 0,
+        'Anomalous Flow': 0
       },
       timelineHistory: {
         labels: [],
@@ -1048,6 +1049,7 @@
     // Detector sees ONLY observable features (payload signature, bytes, rate), never the ground-truth label
     function featureScore(r) {
       const s = (r.signature || '').toLowerCase();
+      if (r.riskScore != null) return r.riskScore; // ML risk score (0-100) from uploaded CSV
       let sc = r.hintScore || 8;
       [[/or '1'='1|union select|drop table/, 90], [/<script|onerror=/, 82], [/flood|amplification|burst/, 92],
        [/nmap|stealth sweep|port scan/, 78], [/auth failure|brute/, 80], [/high-entropy|exfil|c2/, 86],
@@ -1263,7 +1265,7 @@
       const vote = swarmVote(raw);
       raw = Object.assign({}, raw, {
         isBad: vote.detected, score: vote.score,
-        type: vote.detected ? (raw.type === 'BENIGN' ? 'XSS / Payload' : raw.type) : 'BENIGN'
+        type: vote.detected ? (raw.type === 'BENIGN' ? 'Anomalous Flow' : raw.type) : 'BENIGN'
       });
 
       // Assign matching specialized labeled agent
@@ -1283,7 +1285,7 @@
         if (state.attackStats[raw.type] !== undefined) {
           state.attackStats[raw.type] += 1;
         } else {
-          state.attackStats['XSS / Payload'] += 1;
+          state.attackStats['Anomalous Flow'] += 1;
         }
 
         // Auto-enumeration ground-truth simulation + manual operator override capability
@@ -1411,13 +1413,14 @@
               else if (payload.toLowerCase().includes('script') || labelRaw.includes('xss')) attackType = 'XSS / Payload';
               else if (payload.toLowerCase().includes('syn') || labelRaw.includes('ddos')) attackType = 'DDoS Volumetric';
               else if (payload.toLowerCase().includes('scan') || labelRaw.includes('scan')) attackType = 'Port Scan';
-              else attackType = 'Malware C2';
+              else attackType = 'Anomalous Flow';
             }
 
             const num = k => parseFloat(row[k]) || 0;
             state.replayQueue.push({
               srcIp, dstIp, protocol, port, type: attackType,
               truthBad: labelRaw ? (labelRaw !== 'benign' && labelRaw !== 'normal') : undefined,
+              riskScore: (row.risk_score !== undefined && row.risk_score !== '' && !isNaN(parseFloat(row.risk_score))) ? parseFloat(row.risk_score) : undefined,
               bytes: num('bytes') || num('flow bytes/s'),
               rate: num('pps') || num('flow packets/s') || num('rate'),
               signature: `[FILE:${file.name}] ${payload}`
@@ -1892,7 +1895,7 @@
           labels: Object.keys(state.attackStats),
           datasets: [{
             data: Object.values(state.attackStats),
-            backgroundColor: ['#f43f5e', '#f59e0b', '#8b5cf6', '#06b6d4', '#ec4899', '#10b981'],
+            backgroundColor: ['#f43f5e', '#f59e0b', '#8b5cf6', '#06b6d4', '#ec4899', '#10b981', '#64748b'],
             borderColor: '#0f172a',
             borderWidth: 2
           }]
@@ -2330,7 +2333,7 @@
           title: 'Real Data Traffic Ingestion Engine',
           subtitle: 'Three multi-source ingestion pipelines for authentic network telemetry',
           bullets: [
-            '1. Benchmark Demo Stream (Synthetic): Replays structured CIC-IDS2017 / UNSW-NB15 enterprise traffic flows.',
+            '1. Synthetic demo stream (template-based) plus replay of uploaded real datasets (CIC-IDS2017 / UNSW-NB15 CSV).',
             '2. CSV / JSON Log Uploader: Parses real Wireshark/Zeek/NetFlow logs and runs swarm inspection over every row.',
             '3. Live Browser Network Probe: Captures real-time client RTT, downlink, and PerformanceResourceTiming telemetry.'
           ],
